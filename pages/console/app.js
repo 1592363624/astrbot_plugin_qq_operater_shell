@@ -3,10 +3,24 @@
 import { feedbackTodoModule } from "./modules/feedback-todo.js";
 import { checkinModule } from "./modules/checkin.js";
 import { profileModule } from "./modules/profile.js";
+import { imitateModule } from "./modules/imitate.js";
+import { muteModule } from "./modules/mute.js";
+import { webFeedbackModule } from "./modules/web-feedback.js";
+import { toolboxModule } from "./modules/toolbox.js";
+import { settingsModule } from "./modules/settings.js";
 
 const bridge = window.AstrBotPluginPage;
 
-const MODULES = [feedbackTodoModule, checkinModule, profileModule];
+const MODULES = [
+  feedbackTodoModule,
+  checkinModule,
+  profileModule,
+  imitateModule,
+  muteModule,
+  webFeedbackModule,
+  toolboxModule,
+  settingsModule,
+];
 
 const state = {
   current: null,

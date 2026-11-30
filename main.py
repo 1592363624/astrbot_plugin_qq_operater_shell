@@ -23,6 +23,11 @@ from .qq_operater_service import (
     get_conf,
     migrate_flat_config,
 )
+from .webapi_imitate import register as register_imitate_web_api
+from .webapi_memberops import register as register_memberops_web_api
+from .webapi_mute import register as register_mute_web_api
+from .webapi_settings import register as register_settings_web_api
+from .webapi_webfeedback import register as register_webfeedback_web_api
 
 PLUGIN_NAME = "astrbot_plugin_qq_operater_shell"
 
@@ -65,6 +70,12 @@ class QQOperaterPlugin(Star):
         self._register_checkin_web_api()
         # 注册资料卡管理页面的后端 API
         self._register_profile_web_api()
+        # 注册模仿 / 禁言 / 网页反馈 / 基础设置 / 工具箱页面的后端 API
+        register_imitate_web_api(self)
+        register_mute_web_api(self)
+        register_webfeedback_web_api(self)
+        register_settings_web_api(self)
+        register_memberops_web_api(self)
         # 注册网页反馈的公开路由（复用面板端口，群友免登录访问）
         self.feedback_web_ready = FeedbackWebService.register(self)
 
