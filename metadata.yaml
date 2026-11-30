@@ -3,5 +3,5 @@ display_name: QQ操作插件
 desc: 反馈待办管理,茄子模仿者,群签到,资料卡,一堆奇奇怪怪可能好用，也可能好玩的小功能。
 author: Shell
 version: 1.10.0
-desc: 【仅QQ】调用QQ接口来实现QQ群操作管理等行为
+short_desc: QQ群管理,娱乐插件
 repo: https://github.com/1592363624/astrbot_plugin_qq_operater_shell
