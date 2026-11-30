@@ -13,9 +13,16 @@ from astrbot.api.web import error_response, json_response, request
 from astrbot.core.star import Star
 from astrbot.core.star.context import Context
 
+from .checkin_service import CheckinService
 from .feedback_todo import FeedbackTodoService
 from .feedback_web import FeedbackWebService
-from .qq_operater_service import QQOperaterService, get_conf, migrate_flat_config
+from .profile_service import ProfileService
+from .qq_operater_service import (
+    QQOperaterService,
+    apply_settings_payload,
+    get_conf,
+    migrate_flat_config,
+)
 
 PLUGIN_NAME = "astrbot_plugin_qq_operater_shell"
 
@@ -54,6 +61,10 @@ class QQOperaterPlugin(Star):
         self.real_mute_cache = {}
         # 注册反馈待办管理页面的后端 API
         self._register_feedback_todo_web_api()
+        # 注册群签到管理页面的后端 API
+        self._register_checkin_web_api()
+        # 注册资料卡管理页面的后端 API
+        self._register_profile_web_api()
         # 注册网页反馈的公开路由（复用面板端口，群友免登录访问）
         self.feedback_web_ready = FeedbackWebService.register(self)
 
@@ -154,6 +165,179 @@ class QQOperaterPlugin(Star):
         if not ok:
             return error_response(msg, status_code=500)
         return json_response({"message": msg})
+
+    # ==================== 群签到 Web API（供插件页面调用） ====================
+
+    def _register_checkin_web_api(self):
+        """注册群签到管理页面的后端 API（模块在 pages/console/modules/checkin.js）"""
+        base = f"/{PLUGIN_NAME}/checkin"
+        self.context.register_web_api(
+            f"{base}/summary", self.web_checkin_summary, ["GET"], "群签到概览"
+        )
+        self.context.register_web_api(
+            f"{base}/group", self.web_checkin_group, ["GET"], "群签到详情"
+        )
+        self.context.register_web_api(
+            f"{base}/preview", self.web_checkin_preview, ["GET"], "签到卡片预览"
+        )
+        self.context.register_web_api(
+            f"{base}/settings", self.web_checkin_settings, ["POST"], "保存签到设置"
+        )
+
+    async def web_checkin_summary(self):
+        """所有群的签到概览 + 当前配置 + 调色板"""
+        return json_response(await CheckinService.web_summary(self))
+
+    async def web_checkin_group(self):
+        """单群详情：今日名次与成员榜"""
+        group_id = str(request.query.get("group_id", "")).strip()
+        if not group_id.isdigit():
+            return error_response("group_id 必须是数字", status_code=400)
+        sort = str(request.query.get("sort", "total") or "total")
+        if sort not in ("total", "points", "streak", "month"):
+            sort = "total"
+        limit = request.query.get("limit", 50, type=int) or 50
+        data = await CheckinService.web_group(self, group_id, sort, limit)
+        return json_response(data)
+
+    async def web_checkin_preview(self):
+        """渲染签到卡片预览（base64）"""
+        group_id = str(request.query.get("group_id", "")).strip()
+        user_id = str(request.query.get("user_id", "")).strip()
+        theme = str(request.query.get("theme", "") or "")
+        if not group_id.isdigit() or not user_id.isdigit():
+            return error_response("group_id / user_id 必须是数字", status_code=400)
+        result = await CheckinService.web_preview(self, group_id, user_id, theme)
+        if result.get("error"):
+            return error_response(result["error"], status_code=404)
+        return json_response(result)
+
+    async def web_checkin_settings(self):
+        """保存签到展示参数（只接受白名单字段）"""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict) or not payload:
+            return error_response("请求体不能为空", status_code=400)
+
+        updated, error = apply_settings_payload(
+            self,
+            payload,
+            int_fields={
+                "checkin_points_min": (0, 100000),
+                "checkin_points_max": (0, 100000),
+                "checkin_bonus_top": (0, 1000),
+                "checkin_bonus_min": (0, 100000),
+                "checkin_bonus_max": (0, 100000),
+                "checkin_re_mute": (0, 86400),
+                "checkin_rank_size": (3, 30),
+                "checkin_color_fixed": (1, 16),
+            },
+            text_fields={
+                "checkin_label_sign": 6,
+                "checkin_label_rank": 6,
+                "checkin_label_active": 6,
+                "checkin_footer": 120,
+                "checkin_quote_file": 260,
+            },
+            enum_fields={
+                "checkin_quote_source": {"poetry", "hitokoto", "file", "off"},
+                "checkin_color_mode": {"daily", "user", "fixed"},
+                "checkin_bg_mode": {"auto", "day", "night"},
+            },
+            bool_fields={"checkin_enabled", "checkin_show_avatar"},
+            list_fields={
+                "checkin_cmd_names": (False, 10),
+                "checkin_groups": (True, 10),
+            },
+        )
+        if error:
+            return error_response(error, status_code=400)
+        if not updated:
+            return error_response("没有可更新的字段", status_code=400)
+
+        QQOperaterService._save_config(self)
+        return json_response(
+            {"updated": updated, "settings": CheckinService.settings(self)}
+        )
+
+    # ==================== 资料卡 Web API（供插件页面调用） ====================
+
+    def _register_profile_web_api(self):
+        """注册资料卡管理页面的后端 API（模块在 pages/console/modules/profile.js）"""
+        base = f"/{PLUGIN_NAME}/profile"
+        self.context.register_web_api(
+            f"{base}/summary", self.web_profile_summary, ["GET"], "资料卡概览"
+        )
+        self.context.register_web_api(
+            f"{base}/members", self.web_profile_members, ["GET"], "群成员列表"
+        )
+        self.context.register_web_api(
+            f"{base}/preview", self.web_profile_preview, ["GET"], "资料卡预览"
+        )
+        self.context.register_web_api(
+            f"{base}/settings", self.web_profile_settings, ["POST"], "保存资料卡设置"
+        )
+
+    async def web_profile_summary(self):
+        """群列表 + 当前配置 + 支持的徽章"""
+        return json_response(await ProfileService.web_summary(self))
+
+    async def web_profile_members(self):
+        """单个群的成员列表（供挑选预览对象）"""
+        group_id = str(request.query.get("group_id", "")).strip()
+        if not group_id.isdigit():
+            return error_response("group_id 必须是数字", status_code=400)
+        force = str(request.query.get("refresh", "0")).lower() in ("1", "true", "yes")
+        return json_response(
+            await ProfileService.web_members(self, group_id, force=force)
+        )
+
+    async def web_profile_preview(self):
+        """渲染资料卡预览（base64）"""
+        group_id = str(request.query.get("group_id", "")).strip()
+        user_id = str(request.query.get("user_id", "")).strip()
+        theme = str(request.query.get("theme", "") or "")
+        if not group_id.isdigit() or not user_id.isdigit():
+            return error_response("group_id / user_id 必须是数字", status_code=400)
+        result = await ProfileService.web_preview(self, group_id, user_id, theme)
+        if result.get("error"):
+            return error_response(result["error"], status_code=404)
+        return json_response(result)
+
+    async def web_profile_settings(self):
+        """保存资料卡展示参数（只接受白名单字段）"""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict) or not payload:
+            return error_response("请求体不能为空", status_code=400)
+
+        updated, error = apply_settings_payload(
+            self,
+            payload,
+            int_fields={
+                "profile_cache_ttl": (0, 3600),
+                "profile_cooldown": (0, 600),
+            },
+            text_fields={"profile_footer": 120},
+            enum_fields={"profile_bg_mode": {"auto", "day", "night"}},
+            bool_fields={
+                "profile_enabled",
+                "profile_allow_other",
+                "profile_show_honor",
+                "profile_show_level_icons",
+            },
+            list_fields={
+                "profile_cmd_names": (False, 10),
+                "profile_groups": (True, 20),
+            },
+        )
+        if error:
+            return error_response(error, status_code=400)
+        if not updated:
+            return error_response("没有可更新的字段", status_code=400)
+
+        QQOperaterService._save_config(self)
+        return json_response(
+            {"updated": updated, "settings": ProfileService.settings(self)}
+        )
 
     async def initialize(self):
         """插件初始化完成后调用"""
@@ -668,3 +852,49 @@ async def feedback_page_link(self, event: AstrMessageEvent):
     async for result in FeedbackWebService.handle_admin_link(self, event):
         yield result
     event.stop_event()
+
+# ==================== 群签到指令 ====================
+
+
+@filter.event_message_type(filter.EventMessageType.ALL, priority=20)
+async def checkin_sign(self, event: AstrMessageEvent):
+    """群签到（指令名可在配置中自定义，默认「签到」「打卡」）
+
+    优先级高于普通指令（0），可替代其他插件的签到；
+    低于群禁言过滤器（100），群被禁言时不响应。
+    """
+    handled = False
+    async for result in CheckinService.handle_sign(self, event):
+        handled = True
+        yield result
+    if handled:
+        event.stop_event()
+
+
+@filter.event_message_type(filter.EventMessageType.ALL, priority=21)
+async def checkin_rank(self, event: AstrMessageEvent):
+    """签到排行（签到排行 / 签到排名）"""
+    handled = False
+    async for result in CheckinService.handle_rank(self, event):
+        handled = True
+        yield result
+    if handled:
+        event.stop_event()
+
+
+# ==================== 资料卡指令 ====================
+
+
+@filter.event_message_type(filter.EventMessageType.ALL, priority=20)
+async def profile_card(self, event: AstrMessageEvent):
+    """群成员资料卡（指令名可在配置中自定义，默认「资料卡」「我的资料卡」）
+
+    支持三种触发：`资料卡`（自己）、`资料卡 @某人`、`资料卡 QQ号`；
+    优先级与签到一致，低于群禁言过滤器。
+    """
+    handled = False
+    async for result in ProfileService.handle(self, event):
+        handled = True
+        yield result
+    if handled:
+        event.stop_event()

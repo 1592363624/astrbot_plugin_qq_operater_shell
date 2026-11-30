@@ -1,4 +1,4 @@
-{
+﻿{
     "general": {
         "description": "基础设置",
         "type": "object",
@@ -158,6 +158,301 @@
                 "type": "bool",
                 "default": true,
                 "hint": "有人提交网页反馈后，私聊通知「允许添加待办的QQ号」列表中的管理员（最多前 3 个）。"
+            },
+            "mail_enabled": {
+                "description": "启用邮件通知",
+                "type": "bool",
+                "default": false,
+                "hint": "开启后，报告中留了邮箱的反馈在完成时会把处理结果发邮件通知。留 QQ 号仍走私聊，两者取其一。"
+            },
+            "smtp_host": {
+                "description": "SMTP 服务器",
+                "type": "string",
+                "default": "smtp.qq.com",
+                "hint": "QQ 邮箱填 smtp.qq.com，163 邮箱填 smtp.163.com，企业微信邮箱填 smtp.exmail.qq.com。"
+            },
+            "smtp_port": {
+                "description": "SMTP 端口",
+                "type": "int",
+                "default": 465,
+                "hint": "465 配合「使用 SSL」；若服务器要求 STARTTLS 则填 587，并把下方的「使用 SSL」关掉。"
+            },
+            "smtp_ssl": {
+                "description": "使用 SSL 直连",
+                "type": "bool",
+                "default": true,
+                "hint": "端口 465 保持开启；端口 587 时关闭，改用 STARTTLS 升级。"
+            },
+            "smtp_user": {
+                "description": "发件邮箱",
+                "type": "string",
+                "default": "",
+                "hint": "完整的邮箱地址，如 123456@qq.com。收件人看到的发件人就是它。"
+            },
+            "smtp_password": {
+                "description": "发件邮箱授权码",
+                "type": "string",
+                "default": "",
+                "hint": "填邮箱生成的 SMTP 授权码，不是登录密码。QQ 邮箱在「设置 → 账户 → POP3/IMAP/SMTP 服务」里开启并生成。"
+            },
+            "smtp_sender_name": {
+                "description": "发件人显示名",
+                "type": "string",
+                "default": "问题反馈",
+                "hint": "收件箱里显示的发件人名称，例如「XX 群问题反馈」。"
+            }
+        }
+    },
+    "checkin": {
+        "description": "群签到",
+        "type": "object",
+        "hint": "彩虹签到：每日一签，卡片配色按日期轮换，昼夜背景自动切换。",
+        "items": {
+            "checkin_enabled": {
+                "description": "启用群签到",
+                "type": "bool",
+                "default": true,
+                "hint": "关闭后签到指令与签到排行均不响应。"
+            },
+            "checkin_cmd_names": {
+                "description": "签到指令名",
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "default": [
+                    "签到",
+                    "打卡"
+                ],
+                "hint": "可自定义 1-10 个触发词（精确匹配，仍会去掉开头的 /）。默认为「签到」「打卡」，改完需重载插件。"
+            },
+            "checkin_groups": {
+                "description": "仅限群号",
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "default": [],
+                "hint": "留空表示所有群可用；填入群号后仅这些群能签到（数据本身按群隔离）。"
+            },
+            "checkin_points_min": {
+                "description": "签到积分下限",
+                "type": "int",
+                "default": 10,
+                "minimum": 0,
+                "maximum": 100000,
+                "hint": "每次签到随机获得的积分区间下限。"
+            },
+            "checkin_points_max": {
+                "description": "签到积分上限",
+                "type": "int",
+                "default": 20,
+                "minimum": 0,
+                "maximum": 100000,
+                "hint": "每次签到随机获得的积分区间上限，小于下限时按下限处理。"
+            },
+            "checkin_bonus_top": {
+                "description": "额外奖励名次",
+                "type": "int",
+                "default": 10,
+                "minimum": 0,
+                "maximum": 1000,
+                "hint": "当日前 N 名签到的成员额外获得积分，0 表示不设额外奖励。"
+            },
+            "checkin_bonus_min": {
+                "description": "额外奖励下限",
+                "type": "int",
+                "default": 5,
+                "minimum": 0,
+                "maximum": 100000,
+                "hint": "前 N 名额外奖励的积分区间下限。"
+            },
+            "checkin_bonus_max": {
+                "description": "额外奖励上限",
+                "type": "int",
+                "default": 10,
+                "minimum": 0,
+                "maximum": 100000,
+                "hint": "前 N 名额外奖励的积分区间上限。"
+            },
+            "checkin_re_mute": {
+                "description": "重复签到禁言（秒）",
+                "type": "int",
+                "default": 0,
+                "minimum": 0,
+                "maximum": 86400,
+                "hint": "当天重复签到时的禁言秒数，0 表示只提醒不禁言；需要机器人有管理员权限。"
+            },
+            "checkin_label_sign": {
+                "description": "累计天数文案",
+                "type": "string",
+                "default": "签到",
+                "hint": "卡片第一格标签，可改成「打卡」「出勤」等。"
+            },
+            "checkin_label_rank": {
+                "description": "名次文案",
+                "type": "string",
+                "default": "排名",
+                "hint": "卡片第二格标签，显示当天第几位签到。"
+            },
+            "checkin_label_active": {
+                "description": "活跃文案",
+                "type": "string",
+                "default": "活跃",
+                "hint": "卡片第三格标签，显示本月签到天数。"
+            },
+            "checkin_quote_source": {
+                "description": "卡片文案来源",
+                "type": "string",
+                "default": "poetry",
+                "options": [
+                    "poetry",
+                    "hitokoto",
+                    "file",
+                    "off"
+                ],
+                "hint": "poetry=内置诗词；hitokoto=一言接口（失败自动回退内置诗词）；file=本地词库；off=不显示文案。"
+            },
+            "checkin_quote_file": {
+                "description": "本地词库路径",
+                "type": "string",
+                "default": "",
+                "hint": "仅「卡片文案来源=file」时生效，UTF-8 文本，每行一条，# 开头为注释。"
+            },
+            "checkin_footer": {
+                "description": "卡片底部文案",
+                "type": "string",
+                "default": "已连续签到 {streak} 天 · 积分 +{gain}（累计 {points}）",
+                "hint": "支持变量：{nickname} {total} {rank} {points} {streak} {active} {gain} {date} {group}，留空则不显示。"
+            },
+            "checkin_color_mode": {
+                "description": "配色模式",
+                "type": "string",
+                "default": "daily",
+                "options": [
+                    "daily",
+                    "user",
+                    "fixed"
+                ],
+                "hint": "daily=每天换一种颜色（16 色循环）；user=按用户固定；fixed=固定为下面指定的色号。"
+            },
+            "checkin_color_fixed": {
+                "description": "固定色号（1-16）",
+                "type": "int",
+                "default": 1,
+                "minimum": 1,
+                "maximum": 16,
+                "hint": "1赤 2朱砂 3橙 4金 5黄绿 6草绿 7青绿 8青 9天蓝 10蓝 11靛蓝 12蓝紫 13紫 14品红 15玫红 16珊瑚。"
+            },
+            "checkin_bg_mode": {
+                "description": "背景模式",
+                "type": "string",
+                "default": "auto",
+                "options": [
+                    "auto",
+                    "day",
+                    "night"
+                ],
+                "hint": "auto=19:00-07:00 用深色背景，其余时间浅色；day/night 为强制指定。"
+            },
+            "checkin_show_avatar": {
+                "description": "卡片显示头像",
+                "type": "bool",
+                "default": true,
+                "hint": "关闭后卡片用昵称首字圆形占位，可减少一次头像下载。"
+            },
+            "checkin_rank_size": {
+                "description": "排行榜显示人数",
+                "type": "int",
+                "default": 10,
+                "minimum": 3,
+                "maximum": 30,
+                "hint": "「签到排行」指令返回的成员数量。"
+            }
+        }
+    },
+    "profile": {
+        "description": "资料卡",
+        "type": "object",
+        "hint": "群成员名片卡：左侧头像 + 右侧信息面板，按性别取色、昼夜自动切换。",
+        "items": {
+            "profile_enabled": {
+                "description": "启用资料卡",
+                "type": "bool",
+                "default": true,
+                "hint": "关闭后资料卡指令不响应。"
+            },
+            "profile_cmd_names": {
+                "description": "触发指令名",
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "default": [
+                    "资料卡",
+                    "我的资料卡"
+                ],
+                "hint": "可自定义触发词（精确匹配，也可写成「资料卡 123456」指定 QQ）。改完需重载插件。"
+            },
+            "profile_groups": {
+                "description": "仅限群号",
+                "type": "list",
+                "items": {
+                    "type": "string"
+                },
+                "default": [],
+                "hint": "留空表示所有群可用；填入群号后仅这些群能生成资料卡。"
+            },
+            "profile_allow_other": {
+                "description": "允许查看他人",
+                "type": "bool",
+                "default": true,
+                "hint": "开启后可「资料卡 @某人」或「资料卡 QQ号」；关闭则只能看自己的。"
+            },
+            "profile_bg_mode": {
+                "description": "昼夜模式",
+                "type": "string",
+                "default": "auto",
+                "options": [
+                    "auto",
+                    "day",
+                    "night"
+                ],
+                "hint": "auto=19:00-07:00 用深色面板，其余时间浅色；day/night 为强制指定。"
+            },
+            "profile_show_honor": {
+                "description": "显示群荣誉徽章",
+                "type": "bool",
+                "default": true,
+                "hint": "在昵称下显示龙王/群聊之火/冒泡王等徽章（需接口支持群荣誉查询，失败自动省略）。"
+            },
+            "profile_show_level_icons": {
+                "description": "显示等级图标",
+                "type": "bool",
+                "default": true,
+                "hint": "按群等级换算 皇冠/太阳/月亮/星星，4 星=1 月，4 月=1 日，4 日=1 冠。"
+            },
+            "profile_footer": {
+                "description": "卡片底部文案",
+                "type": "string",
+                "default": "",
+                "hint": "支持变量：{group} {card} {nickname} {level} {title} {join} {last} {days} {date}，留空则不显示。"
+            },
+            "profile_cache_ttl": {
+                "description": "成员信息缓存（秒）",
+                "type": "int",
+                "default": 300,
+                "minimum": 0,
+                "maximum": 3600,
+                "hint": "同一成员在此时间内重复查看直接复用上次数据，0 表示每次实时查询。"
+            },
+            "profile_cooldown": {
+                "description": "指令冷却（秒）",
+                "type": "int",
+                "default": 5,
+                "minimum": 0,
+                "maximum": 600,
+                "hint": "同一用户两次生成资料卡的最小间隔，防止刷屏；0 表示不限制。"
             }
         }
     }

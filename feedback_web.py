@@ -28,6 +28,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 from .feedback_todo import FeedbackTodoService
+from .feedback_mail import FeedbackMailService
 from .qq_operater_service import QQOperaterService, get_conf
 
 
@@ -288,7 +289,11 @@ class FeedbackWebService:
                     "ok": True,
                     "max_images": FeedbackWebService._max_images(plugin),
                     "max_image_mb": FeedbackWebService._max_image_mb(plugin),
-                    "footer": "提交后会直接进入管理员待办列表，处理完成后会通知你。",
+                    "mail_ready": FeedbackMailService.is_ready(plugin),
+                    "footer": (
+                        "提交后会直接进入管理员待办列表；"
+                        "留 QQ 号可私聊收到结果，留邮箱可收邮件通知。"
+                    ),
                 }
             )
 
@@ -486,6 +491,26 @@ class FeedbackWebService:
         return result
 
     @staticmethod
+    def parse_contact(contact):
+        """把联系方式归类为 QQ 号或邮箱
+
+        一个输入框同时收两种，按内容形态判断：
+        5–12 位纯数字视为 QQ 号，形如 x@y.z 视为邮箱，其余当作备注文字。
+
+        Returns:
+            tuple: (kind, value)，kind 为 "qq" / "email" / ""
+        """
+        text = str(contact or "").strip()
+        if not text:
+            return "", ""
+        if re.fullmatch(r"\d{5,12}", text):
+            return "qq", text
+        email = FeedbackMailService.normalize(text)
+        if email:
+            return "email", email
+        return "", ""
+
+    @staticmethod
     async def create_feedback(plugin, payload):
         """校验请求内容并落库为一条反馈待办
 
@@ -554,8 +579,10 @@ class FeedbackWebService:
 
         image_files = FeedbackWebService._save_images(plugin, todo_id, images)
 
-        # 联系方式是纯数字时视为 QQ 号，处理完成后可直接私聊回复
-        reporter_id = contact if re.fullmatch(r"\d{5,12}", contact) else ""
+        # 联系方式是纯数字时视为 QQ 号（处理完成后私聊），是邮箱时发邮件通知
+        contact_kind, contact_value = FeedbackWebService.parse_contact(contact)
+        reporter_id = contact_value if contact_kind == "qq" else ""
+        reporter_email = contact_value if contact_kind == "email" else ""
         reporter_name = contact or "网页用户"
 
         summary = ""
@@ -575,6 +602,7 @@ class FeedbackWebService:
                 "group_name": "",
                 "reporter_id": reporter_id,
                 "reporter_name": reporter_name,
+                "reporter_email": reporter_email,
                 "message_id": "",
                 "message_time": occurred,
                 "issue_type": issue_type,

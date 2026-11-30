@@ -29,6 +29,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
+from .feedback_mail import FeedbackMailService
 from .qq_operater_service import QQOperaterService, get_conf
 
 
@@ -1029,20 +1030,28 @@ class FeedbackTodoService:
                 f"（{FeedbackTodoService._fmt_full_time(item.get('closed_time', 0))}），无需重复操作"
             )
 
-        # 网页反馈没有可引用的 QQ 消息，只有用户留了 QQ 号才能私聊通知
+        # 网页反馈没有可引用的 QQ 消息：留了 QQ 号走私聊，留了邮箱走邮件
         is_web = item.get("message_type") == "web" or item.get("source") == "web"
         web_reporter = (
             FeedbackTodoService._to_int(item.get("reporter_id")) if is_web else None
         )
-        # 网页反馈没留联系方式时无需发送，直接标记完成即可
-        skip_notify = is_web and not web_reporter
+        web_email = (
+            FeedbackMailService.normalize(item.get("reporter_email")) if is_web else ""
+        )
+        # 邮件通道未启用/未配置时按「无通知」处理，
+        # 否则管理员会因为发不出邮件而永远关不掉这条待办
+        mail_ready = bool(web_email) and FeedbackMailService.is_ready(plugin)
+        # 既没留 QQ 号也没法发邮件时无需发送，直接标记完成即可
+        skip_notify = is_web and not web_reporter and not mail_ready
+        # 邮件通道不依赖协议端；只有群回复和私聊才需要 QQ 客户端
+        need_client = (not is_web) or bool(web_reporter)
 
-        if client is None and not skip_notify:
+        if client is None and need_client:
             client = await QQOperaterService.get_client(plugin, None)
-        if not client and not skip_notify:
+        if need_client and not client:
             return False, "当前平台不支持发送回复消息，无法完成待办"
 
-        # 构造回复消息：群聊/私聊引用原始消息，网页反馈直接私聊推送结果
+        # 构造回复消息：群聊/私聊引用原始消息，网页反馈私聊或发邮件推送结果
         reply_text = f"你之前反馈的问题已处理：\n{result_text}\n\n（反馈待办 #{todo_id}）"
         try:
             if skip_notify:
@@ -1061,12 +1070,21 @@ class FeedbackTodoService:
                 await client.api.call_action(
                     "send_group_msg", group_id=group_id_int, message=chain
                 )
-            elif is_web:
+            elif is_web and web_reporter:
                 await client.api.call_action(
                     "send_private_msg",
                     user_id=web_reporter,
                     message=[{"type": "text", "data": {"text": reply_text}}],
                 )
+            elif is_web and mail_ready:
+                mail_ok, mail_err = await FeedbackMailService.send(
+                    plugin,
+                    web_email,
+                    f"【反馈 #{todo_id}】你反馈的问题已处理",
+                    FeedbackTodoService._build_mail_body(item, todo_id, result_text),
+                )
+                if not mail_ok:
+                    raise RuntimeError(mail_err)
             else:
                 reporter_int = FeedbackTodoService._to_int(item.get("reporter_id"))
                 if not reporter_int:
@@ -1081,7 +1099,7 @@ class FeedbackTodoService:
         except Exception as e:
             logger.error(f"反馈待办：回复报告人失败: {e}")
             return False, (
-                f"⚠️ 待办 #{todo_id} 回复发送失败：{e}\n"
+                f"⚠️ 待办 #{todo_id} 通知发送失败：{e}\n"
                 f"待办保持未完成状态，可稍后重试：/完成待办 {todo_id} <处理结果>"
             )
 
@@ -1101,11 +1119,14 @@ class FeedbackTodoService:
             FeedbackTodoService._delete_todo_images(plugin, [todo_id])
 
         if is_web:
-            target = (
-                f"{item.get('reporter_name', '?')}({web_reporter}) 的私聊"
-                if web_reporter
-                else ""
-            )
+            if web_reporter:
+                name = str(item.get("reporter_name") or "")
+                who = web_reporter if not name or name == str(web_reporter) else f"{name}({web_reporter})"
+                target = f"{who} 的私聊"
+            elif mail_ready:
+                target = f"{web_email} 邮箱"
+            else:
+                target = ""
         elif item.get("message_type") == "group":
             target = (
                 f"群 {item.get('group_name') or '未知群'}({item.get('group_id')}) "
@@ -1116,11 +1137,49 @@ class FeedbackTodoService:
 
         if target:
             msg = f"✅ 待办 #{todo_id} 已完成，处理结果已发送给 {target}"
+        elif is_web and web_email:
+            msg = (
+                f"✅ 待办 #{todo_id} 已完成，但邮件通知未启用，"
+                f"未通知 {web_email}"
+            )
         else:
             msg = f"✅ 待办 #{todo_id} 已完成（该网页反馈未留联系方式，未发送通知）"
         if auto_deleted:
             msg += "（已按配置自动删除该待办）"
         return True, msg
+
+    @staticmethod
+    def _build_mail_body(item, todo_id, result_text):
+        """构造发给报告人的处理结果邮件正文（纯文本，兼容性最好）"""
+        type_label = FeedbackTodoService.WEB_TYPE_LABELS.get(
+            item.get("issue_type") or "", ""
+        )
+        created = FeedbackTodoService._fmt_full_time(item.get("created_time", 0))
+        desc = FeedbackTodoService._truncate(item.get("target_text") or "", 600)
+
+        lines = [
+            "你好，",
+            "",
+            f"你在 {created} 提交的反馈 #{todo_id}"
+            + (f"（{type_label}）" if type_label else " ")
+            + "已处理完成。",
+            "",
+            "处理结果：",
+            result_text,
+            "",
+            "────────────",
+            "你提交的内容：",
+            desc or "（无文字描述）",
+        ]
+        if item.get("steps"):
+            lines += ["", "复现步骤：", item["steps"]]
+        lines += [
+            "",
+            "────────────",
+            "此邮件由机器人自动发送，直接回复不会有人看到。",
+            "如仍有问题，请回到群里重新发送「/反馈」提交一条新的反馈。",
+        ]
+        return "\n".join(lines)
 
     @staticmethod
     async def delete_todos(plugin, todo_ids):

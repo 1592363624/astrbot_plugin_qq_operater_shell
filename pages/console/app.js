@@ -1,10 +1,12 @@
 // 管理中心壳：模块注册 + 侧边栏导航 + hash 路由
 // 新功能只需在 modules/ 下新建模块文件并在 MODULES 中注册。
 import { feedbackTodoModule } from "./modules/feedback-todo.js";
+import { checkinModule } from "./modules/checkin.js";
+import { profileModule } from "./modules/profile.js";
 
 const bridge = window.AstrBotPluginPage;
 
-const MODULES = [feedbackTodoModule];
+const MODULES = [feedbackTodoModule, checkinModule, profileModule];
 
 const state = {
   current: null,

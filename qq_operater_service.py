@@ -45,6 +45,47 @@ CONFIG_SECTIONS = {
         "web_max_images",
         "web_max_image_mb",
         "web_notify_admins",
+        "mail_enabled",
+        "smtp_host",
+        "smtp_port",
+        "smtp_ssl",
+        "smtp_user",
+        "smtp_password",
+        "smtp_sender_name",
+    ],
+    "checkin": [
+        "checkin_enabled",
+        "checkin_cmd_names",
+        "checkin_groups",
+        "checkin_points_min",
+        "checkin_points_max",
+        "checkin_bonus_top",
+        "checkin_bonus_min",
+        "checkin_bonus_max",
+        "checkin_re_mute",
+        "checkin_label_sign",
+        "checkin_label_rank",
+        "checkin_label_active",
+        "checkin_quote_source",
+        "checkin_quote_file",
+        "checkin_footer",
+        "checkin_color_mode",
+        "checkin_color_fixed",
+        "checkin_bg_mode",
+        "checkin_show_avatar",
+        "checkin_rank_size",
+    ],
+    "profile": [
+        "profile_enabled",
+        "profile_cmd_names",
+        "profile_groups",
+        "profile_allow_other",
+        "profile_bg_mode",
+        "profile_show_honor",
+        "profile_show_level_icons",
+        "profile_footer",
+        "profile_cache_ttl",
+        "profile_cooldown",
     ],
 }
 
@@ -71,6 +112,69 @@ def set_conf(plugin, key, value):
         plugin.config.setdefault(section, {})[key] = value
     else:
         plugin.config[key] = value
+
+
+def apply_settings_payload(
+    plugin,
+    payload: dict,
+    *,
+    int_fields: dict | None = None,
+    text_fields: dict | None = None,
+    enum_fields: dict | None = None,
+    bool_fields=None,
+    list_fields: dict | None = None,
+) -> tuple[list[str], str | None]:
+    """按白名单把管理页提交的参数写入配置
+
+    Args:
+        int_fields: {键: (下限, 上限)}
+        text_fields: {键: 最大长度}
+        enum_fields: {键: 允许取值集合}
+        bool_fields: 布尔键集合
+        list_fields: {键: (是否只保留纯数字, 最多保留条数)}
+
+    Returns:
+        (已更新的键列表, 错误信息)；错误信息非空表示整次提交被拒绝
+    """
+    int_fields = int_fields or {}
+    text_fields = text_fields or {}
+    enum_fields = enum_fields or {}
+    bool_fields = set(bool_fields or ())
+    list_fields = list_fields or {}
+
+    updated: list[str] = []
+    for key, value in payload.items():
+        if key in int_fields:
+            try:
+                number = int(value)
+            except (TypeError, ValueError):
+                return updated, f"{key} 必须是整数"
+            low, high = int_fields[key]
+            set_conf(plugin, key, max(low, min(high, number)))
+        elif key in text_fields:
+            if not isinstance(value, str):
+                return updated, f"{key} 必须是字符串"
+            set_conf(plugin, key, value.strip()[: text_fields[key]])
+        elif key in enum_fields:
+            if value not in enum_fields[key]:
+                return updated, f"{key} 取值不合法"
+            set_conf(plugin, key, value)
+        elif key in bool_fields:
+            set_conf(plugin, key, bool(value))
+        elif key in list_fields:
+            if isinstance(value, str):
+                value = [v.strip() for v in value.replace("，", ",").split(",")]
+            if not isinstance(value, list):
+                return updated, f"{key} 必须是字符串数组"
+            digits_only, limit = list_fields[key]
+            items = [str(v).strip() for v in value if str(v).strip()]
+            if digits_only:
+                items = [v for v in items if v.isdigit()]
+            set_conf(plugin, key, items[:limit])
+        else:
+            continue
+        updated.append(key)
+    return updated, None
 
 
 def migrate_flat_config(plugin_name):

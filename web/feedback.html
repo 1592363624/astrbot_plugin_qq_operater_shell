@@ -507,6 +507,193 @@
           opacity: 1;
         }
       }
+      /* ===== QQ / 微信内置浏览器引导 ===== */
+      body.iad-on {
+        padding-top: calc(var(--iad-bar-h, 76px) + 14px);
+      }
+      .iad-bar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 150;
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+        flex-wrap: wrap;
+      }
+      body.iad-on .iad-bar {
+        display: flex;
+      }
+      /* 引导弹层打开时收起顶部条：气泡要指向 QQ 原生的「···」，不能被横条挡住 */
+      body.iad-guide-open .iad-bar {
+        display: none;
+      }
+      .iad-bar-text {
+        flex: 1 1 150px;
+        min-width: 0;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--text-dim);
+      }
+      .iad-bar-text b {
+        color: var(--warn);
+        font-weight: 600;
+      }
+      .iad-bar-btn {
+        flex: none;
+        padding: 7px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12.5px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .iad-bar-btn.ghost {
+        border-color: var(--line);
+        background: transparent;
+        color: var(--text-dim);
+        font-weight: 400;
+      }
+      .iad-mask {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+        background: rgba(0, 0, 0, 0.74);
+        animation: iad-fade 0.18s ease;
+      }
+      .iad-hintup {
+        position: absolute;
+        top: calc(12px + env(safe-area-inset-top));
+        right: 16px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 600;
+        box-shadow: 0 4px 14px rgba(91, 140, 255, 0.4);
+      }
+      .iad-sheet {
+        width: 100%;
+        max-width: 430px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 22px 20px 18px;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+      }
+      .iad-sheet h3 {
+        margin: 0 0 7px;
+        font-size: 17px;
+        font-weight: 650;
+      }
+      .iad-sub {
+        margin: 0 0 16px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--text-dim);
+      }
+      .iad-step {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin-bottom: 11px;
+      }
+      .iad-num {
+        flex: none;
+        width: 21px;
+        height: 21px;
+        margin-top: 1px;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+      }
+      .iad-step p {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: var(--text);
+      }
+      .iad-step code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--card-2);
+        border: 1px solid var(--line);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12.5px;
+      }
+      .iad-url {
+        width: 100%;
+        margin: 15px 0 0;
+        padding: 9px 11px;
+        border-radius: 9px;
+        border: 1px dashed var(--line);
+        background: var(--card-2);
+        color: var(--text-dim);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        outline: none;
+        text-overflow: ellipsis;
+      }
+      .iad-actions {
+        display: flex;
+        gap: 9px;
+        margin-top: 15px;
+      }
+      .iad-actions .btn-primary {
+        flex: 1 1 auto;
+        padding: 12px 16px;
+        font-size: 14.5px;
+      }
+      .iad-actions .btn-ghost {
+        flex: none;
+        font-size: 13.5px;
+      }
+      .iad-toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(84px + env(safe-area-inset-bottom));
+        z-index: 400;
+        padding: 10px 18px;
+        border-radius: 999px;
+        background: rgba(20, 24, 33, 0.94);
+        color: #fff;
+        font-size: 13px;
+        max-width: 84vw;
+        text-align: center;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateX(-50%) translateY(6px);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+      }
+      .iad-toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      @keyframes iad-fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
     </style>
   </head>
   <body>
@@ -615,9 +802,11 @@
               type="text"
               id="contact"
               maxlength="80"
-              placeholder="QQ 号 / 邮箱，方便把处理结果回给你"
+              placeholder="QQ 号 或 邮箱，填哪个就走哪条通知"
             />
-            <p class="hint">留空也能提交，但处理结果只能发在群里，可能你看不到。</p>
+            <p class="hint" id="contact-hint">
+              留 QQ 号可私聊收到处理结果，留邮箱可收邮件通知；不填就只能回群里问管理员。
+            </p>
           </div>
 
           <div class="submit-row">
@@ -644,6 +833,50 @@
       <div class="footer" id="footer"></div>
     </div>
 
+    <!-- QQ / 微信内置浏览器引导：仅在内置 WebView 中出现 -->
+    <div class="iad-bar" id="iad-bar">
+      <div class="iad-bar-text" id="iad-bar-text">
+        <b>当前在 QQ 内打开</b>，截图粘贴与图片上传可能受限，建议换到浏览器。
+      </div>
+      <button type="button" class="iad-bar-btn" id="iad-copy-btn">复制链接</button>
+      <button type="button" class="iad-bar-btn ghost" id="iad-help-btn">方法</button>
+    </div>
+
+    <div class="iad-mask hidden" id="iad-mask">
+      <div class="iad-hintup">点这里 ···</div>
+      <div class="iad-sheet" role="dialog" aria-modal="true" aria-labelledby="iad-title">
+        <h3 id="iad-title">换个浏览器打开更稳妥</h3>
+        <p class="iad-sub">
+          内置浏览器对截图粘贴、图片上传和部分外链有限制，换到系统浏览器可以避免上传失败或页面被拦。
+        </p>
+        <div class="iad-step">
+          <div class="iad-num">1</div>
+          <p>点右上角的 <code>···</code> 菜单</p>
+        </div>
+        <div class="iad-step">
+          <div class="iad-num">2</div>
+          <p>选「在浏览器打开」（iOS 显示为「在 Safari 中打开」）</p>
+        </div>
+        <div class="iad-step">
+          <div class="iad-num">3</div>
+          <p>在浏览器里打开后正常填写并提交</p>
+        </div>
+        <input
+          class="iad-url"
+          id="iad-url"
+          type="text"
+          readonly
+          aria-label="反馈页完整地址，可长按全选复制"
+        />
+        <div class="iad-actions">
+          <button type="button" class="btn-primary" id="iad-mask-copy">复制链接</button>
+          <button type="button" class="btn-ghost" id="iad-continue">仍在本页填写</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="iad-toast" id="iad-toast"></div>
+
     <div class="lightbox hidden" id="lightbox">
       <img id="lightbox-img" alt="图片预览" />
     </div>
@@ -663,6 +896,7 @@
           images: new Map(), // id -> {id, file, url, size}
           maxImages: 6,
           maxImageMb: 5,
+          mailReady: false,
           submitting: false,
         };
         var seq = 0;
@@ -692,6 +926,146 @@
           el.textContent = "";
         }
 
+        // ---------- 内置浏览器（QQ / 微信）识别与引导 ----------
+        // 说明：被腾讯风控拦截时页面脚本根本不会执行，此处无法绕过拦截，
+        // 只负责在「页面能正常打开」的前提下，把用户引导到系统浏览器，
+        // 并尽量把复制地址的成本压到一次点击。
+        var IAD_KEY = "feedback_inapp_skip";
+
+        function detectInApp() {
+          var ua = navigator.userAgent || "";
+          if (/MicroMessenger/i.test(ua)) return "wechat";
+          // QQ 内置 WebView 的 UA 带 "QQ/8.x.x"；
+          // 独立的 QQ 浏览器是 MQQBrowser，不在此列（它能正常粘贴截图）
+          if (/\bQQ\/\d/i.test(ua)) return "qq";
+          return "";
+        }
+
+        function fallbackCopy(text) {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-2000px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          var ok = false;
+          try {
+            ta.select();
+            ta.setSelectionRange(0, text.length);
+            ok = document.execCommand("copy");
+          } catch (e) {
+            ok = false;
+          }
+          document.body.removeChild(ta);
+          return ok;
+        }
+
+        var toastTimer = null;
+        function toast(msg) {
+          var el = $("iad-toast");
+          el.textContent = msg;
+          el.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            el.classList.remove("show");
+          }, 2600);
+        }
+
+        function afterFallbackCopy(text) {
+          if (fallbackCopy(text)) {
+            toast("链接已复制，去浏览器粘贴打开");
+          } else {
+            // 内置浏览器禁用 execCommand 时，退化为长按全选手动复制
+            toast("复制失败，请长按下方地址全选复制");
+            var box = $("iad-url");
+            if (box) {
+              box.focus();
+              box.select();
+            }
+          }
+        }
+
+        function copyLink(text) {
+          if (!text) {
+            afterFallbackCopy(text);
+            return;
+          }
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(
+              function () {
+                toast("链接已复制，去浏览器粘贴打开");
+              },
+              function () {
+                afterFallbackCopy(text);
+              }
+            );
+            return;
+          }
+          afterFallbackCopy(text);
+        }
+
+        function openIadGuide() {
+          // 复制带上令牌的完整地址，避免用户只复制到不含 ?t= 的短地址
+          var box = $("iad-url");
+          if (box) box.value = location.href;
+          document.body.classList.add("iad-guide-open");
+          $("iad-mask").classList.remove("hidden");
+        }
+
+        function closeIadGuide(skip) {
+          document.body.classList.remove("iad-guide-open");
+          $("iad-mask").classList.add("hidden");
+          if (skip) {
+            try {
+              sessionStorage.setItem(IAD_KEY, "1");
+            } catch (e) {
+              /* 隐私模式下不可用，忽略即可 */
+            }
+          }
+        }
+
+        function initInAppGuide() {
+          var env = detectInApp();
+          if (!env) return;
+
+          document.body.classList.add("iad-on");
+          if (env === "wechat") {
+            $("iad-bar-text").innerHTML =
+              '<b>当前在微信内打开</b>，建议换到浏览器，避免上传失败。';
+          }
+          // 顶部条是 fixed，用实际高度撑开 body 的顶部留白，避免遮挡标题
+          var bar = $("iad-bar");
+          document.documentElement.style.setProperty(
+            "--iad-bar-h",
+            (bar.offsetHeight || 60) + "px"
+          );
+
+          var skipped = false;
+          try {
+            skipped = sessionStorage.getItem(IAD_KEY) === "1";
+          } catch (e) {
+            skipped = false;
+          }
+          if (!skipped) openIadGuide();
+
+          $("iad-copy-btn").addEventListener("click", function () {
+            copyLink(location.href);
+          });
+          $("iad-help-btn").addEventListener("click", openIadGuide);
+          $("iad-mask-copy").addEventListener("click", function () {
+            copyLink(location.href);
+          });
+          $("iad-continue").addEventListener("click", function () {
+            closeIadGuide(true);
+          });
+          // 地址框点一下就全选，方便长按/直接复制
+          $("iad-url").addEventListener("click", function () {
+            this.focus();
+            this.select();
+          });
+        }
+
         function tokenFromUrl() {
           var m = /[?&]t=([^&#]+)/.exec(location.search);
           return m ? decodeURIComponent(m[1]) : "";
@@ -717,6 +1091,45 @@
 
         function setNow() {
           $("occurred").value = toLocalInput(new Date());
+        }
+
+        // ---------- 联系方式识别 ----------
+        // 与后端 FeedbackWebService.parse_contact 保持一致：
+        // 5–12 位纯数字按 QQ 号，x@y.z 按邮箱，其余只作备注
+        function classifyContact(value) {
+          var s = String(value || "").trim();
+          if (!s) return "";
+          if (/^\d{5,12}$/.test(s)) return "qq";
+          if (/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(s)) {
+            return "email";
+          }
+          return "other";
+        }
+
+        var CONTACT_HINT_DEFAULT =
+          "留 QQ 号可私聊收到处理结果，留邮箱可收邮件通知；不填就只能回群里问管理员。";
+
+        function applyContactHint() {
+          var el = $("contact-hint");
+          if (!el) return;
+          var kind = classifyContact($("contact").value);
+          var text = CONTACT_HINT_DEFAULT;
+          var color = "";
+          if (kind === "qq") {
+            text = "✓ 处理完成后会私聊这个 QQ 号";
+            color = "var(--ok)";
+          } else if (kind === "email" && state.mailReady) {
+            text = "✓ 处理完成后会发邮件到这个邮箱，记得看一眼垃圾箱";
+            color = "var(--ok)";
+          } else if (kind === "email") {
+            text = "⚠ 管理员暂未开启邮件通知，这个邮箱只会记录在待办里，收不到结果";
+            color = "var(--warn)";
+          } else if (kind === "other") {
+            text = "⚠ 这既不是 QQ 号也不是邮箱，无法自动通知你处理结果";
+            color = "var(--warn)";
+          }
+          el.textContent = text;
+          el.style.color = color;
         }
 
         // ---------- 编辑器：图文混排 ----------
@@ -1047,9 +1460,32 @@
             }
 
             $("ticket-id").textContent = "#" + data.id;
-            $("done-desc").textContent = payload.contact
-              ? "处理完成后，我们会通过你留下的联系方式通知你。"
-              : "处理完成后，结果会发布在群里，记得留意。";
+            var kind = classifyContact(payload.contact);
+            var desc;
+            if (kind === "qq") {
+              desc = "处理完成后，会私聊 " + payload.contact + " 通知你。";
+            } else if (kind === "email" && state.mailReady) {
+              desc =
+                "处理完成后，会发邮件到 " + payload.contact + "，注意查收垃圾箱。";
+            } else if (kind === "email") {
+              desc =
+                "管理员暂未开启邮件通知，这个邮箱收不到结果，可在群里用编号 #" +
+                data.id +
+                " 询问处理进度。";
+            } else if (kind === "other") {
+              desc =
+                "「" +
+                payload.contact +
+                "」不是 QQ 号或邮箱，无法自动通知，可在群里用编号 #" +
+                data.id +
+                " 询问处理进度。";
+            } else {
+              desc =
+                "你没有留联系方式，处理结果只会记在管理员待办里，可在群里用编号 #" +
+                data.id +
+                " 询问，下次建议留 QQ 号或邮箱。";
+            }
+            $("done-desc").textContent = desc;
             showView("view-done");
             window.scrollTo({ top: 0, behavior: "smooth" });
           } catch (err) {
@@ -1080,6 +1516,8 @@
 
         // ---------- 初始化 ----------
         async function init() {
+          // 先挂引导层：loading 期间就能看到「换浏览器」提示，不用等接口返回
+          initInAppGuide();
           state.token = tokenFromUrl();
 
           try {
@@ -1092,6 +1530,7 @@
             }
             state.maxImages = data.max_images || 6;
             state.maxImageMb = data.max_image_mb || 5;
+            state.mailReady = !!data.mail_ready;
             $("ed-tip").textContent =
               "最多 " + state.maxImages + " 张，单张不超过 " + state.maxImageMb + "MB";
             $("footer").textContent = data.footer || "";
@@ -1118,6 +1557,8 @@
           });
 
           editorEl.addEventListener("input", updateCounter);
+          $("contact").addEventListener("input", applyContactHint);
+          applyContactHint();
           $("now-btn").addEventListener("click", setNow);
           $("form").addEventListener("submit", submit);
           $("again-btn").addEventListener("click", resetForm);
