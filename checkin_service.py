@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import os
 import random
 import re
 from datetime import date, datetime, timedelta
@@ -101,7 +103,9 @@ _GC_AT: float = 0.0
 class CheckinService:
     """群签到：存储 + 业务逻辑"""
 
-    DATA_KEY = "checkin_v1_global"
+    DATA_KEY = "checkin_v1_global"  # 旧版 AstrBot KV 键，仅用于首次迁移
+    DATA_FILE = "checkin_data.json"  # 本地持久化文件（唯一真相源）
+    STORE_VERSION = 1
     MAX_DAYS = 120  # 每日名次保留天数
     CARD_SUBDIR = "checkin_cards"
 
@@ -179,30 +183,208 @@ class CheckinService:
 
     @staticmethod
     def _empty_data() -> dict:
-        return {"users": {}, "days": {}, "updated_at": ""}
+        return {
+            "version": CheckinService.STORE_VERSION,
+            "users": {},
+            "days": {},
+            "updated_at": "",
+        }
 
     @staticmethod
-    async def load_data(plugin) -> dict:
-        """读取全局签到数据（所有群共用），缺失或损坏时返回空结构"""
-        data = await plugin.get_kv_data(CheckinService.DATA_KEY, None)
-        if not isinstance(data, dict):
-            return CheckinService._empty_data()
+    def store_path() -> Path:
+        """本地签到数据文件路径"""
+        return (
+            Path(get_astrbot_plugin_data_path())
+            / PLUGIN_DIR_NAME
+            / CheckinService.DATA_FILE
+        )
+
+    @staticmethod
+    def _normalize(data: dict) -> dict:
+        """补齐结构并兼容早期格式，保证后续逻辑拿到的字段一定存在"""
         if not isinstance(data.get("users"), dict):
             data["users"] = {}
         if not isinstance(data.get("days"), dict):
             data["days"] = {}
-        # 兼容早期把当天名次存成列表的格式
         for day, value in list(data["days"].items()):
             if isinstance(value, list):
+                # 更早期把当天名次存成列表
                 data["days"][day] = {str(uid): "" for uid in value}
+            elif isinstance(value, dict):
+                # 迁移合并后按签到时间重排，保证名次顺序正确
+                data["days"][day] = dict(
+                    sorted(value.items(), key=lambda kv: str(kv[1] or ""))
+                )
+            else:
+                data["days"][day] = {}
+        if not isinstance(data.get("updated_at"), str):
+            data["updated_at"] = ""
+        data["version"] = CheckinService.STORE_VERSION
         return data
 
     @staticmethod
-    async def save_data(plugin, data: dict) -> None:
+    def _read_store() -> dict | None:
+        """读取本地 JSON；文件不存在返回 None，损坏时记日志并返回 None"""
+        path = CheckinService.store_path()
+        if not path.is_file():
+            return None
         try:
-            await plugin.put_kv_data(CheckinService.DATA_KEY, data)
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            logger.error(f"群签到：读取 {path} 失败，将尝试迁移或重建: {e}")
+            return None
+        if not isinstance(raw, dict):
+            logger.error(f"群签到：{path} 内容不是对象，已忽略")
+            return None
+        return raw
+
+    @staticmethod
+    def _write_store(data: dict) -> None:
+        """原子写入：先写临时文件再替换，避免写一半断电导致数据全丢"""
+        path = CheckinService.store_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, path)
+
+    @staticmethod
+    async def _read_kv(plugin, key: str) -> Any:
+        """读取旧版 KV，异常只记日志（迁移不能影响正常签到）"""
+        try:
+            return await plugin.get_kv_data(key, None)
         except Exception as e:
-            logger.error(f"签到：保存全局数据失败: {e}")
+            logger.warning(f"群签到：读取旧 KV {key} 失败: {e}")
+            return None
+
+    @staticmethod
+    def _merge_group(target: dict, group: dict) -> None:
+        """把旧版单个群的数据并入全局结构"""
+        users = group.get("users")
+        if isinstance(users, dict):
+            for uid, rec in users.items():
+                if not isinstance(rec, dict):
+                    continue
+                uid = str(uid)
+                current = target["users"].get(uid)
+                if not isinstance(current, dict):
+                    target["users"][uid] = {
+                        "name": rec.get("name") or uid,
+                        "total": int(rec.get("total", 0)),
+                        "points": int(rec.get("points", 0)),
+                        "streak": int(rec.get("streak", 0)),
+                        "max_streak": int(rec.get("max_streak", 0)),
+                        "month": str(rec.get("month", "")),
+                        "month_days": int(rec.get("month_days", 0)),
+                        "last": str(rec.get("last", "")),
+                        "first": str(rec.get("first", "")),
+                    }
+                    continue
+                current["total"] = int(current.get("total", 0)) + int(
+                    rec.get("total", 0)
+                )
+                current["points"] = int(current.get("points", 0)) + int(
+                    rec.get("points", 0)
+                )
+                current["month_days"] = int(current.get("month_days", 0)) + int(
+                    rec.get("month_days", 0)
+                )
+                current["streak"] = max(
+                    int(current.get("streak", 0)), int(rec.get("streak", 0))
+                )
+                current["max_streak"] = max(
+                    int(current.get("max_streak", 0)), int(rec.get("max_streak", 0))
+                )
+                if str(rec.get("last", "")) > str(current.get("last", "")):
+                    current["last"] = str(rec.get("last", ""))
+                if not current.get("name") and rec.get("name"):
+                    current["name"] = rec.get("name")
+
+        days = group.get("days")
+        if isinstance(days, dict):
+            for day, value in days.items():
+                bucket = target["days"].setdefault(str(day), {})
+                if isinstance(value, dict):
+                    for uid, ts in value.items():
+                        bucket.setdefault(str(uid), ts)
+                elif isinstance(value, list):
+                    for uid in value:
+                        bucket.setdefault(str(uid), "")
+
+    @staticmethod
+    async def _migrate_from_kv(plugin) -> dict | None:
+        """首次使用文件存储时，把 AstrBot KV 里的历史数据搬过来
+
+        顺序：新版全局 KV → 旧版按群 KV（checkin_v1_index + checkin_v1_group_*）
+        都没有数据时返回 None，避免无意义地创建空文件。
+        """
+        data = await CheckinService._read_kv(plugin, CheckinService.DATA_KEY)
+        if isinstance(data, dict) and isinstance(data.get("users"), dict):
+            logger.info("群签到：已从 AstrBot KV 迁移全局签到数据到本地文件")
+            return data
+
+        index = await CheckinService._read_kv(plugin, "checkin_v1_index")
+        if not isinstance(index, list):
+            return None
+
+        merged = CheckinService._empty_data()
+        found = False
+        for item in index:
+            if not isinstance(item, dict):
+                continue
+            group_id = str(item.get("group_id") or "")
+            if not group_id:
+                continue
+            group = await CheckinService._read_kv(
+                plugin, f"checkin_v1_group_{group_id}"
+            )
+            if not isinstance(group, dict):
+                continue
+            found = True
+            CheckinService._merge_group(merged, group)
+        if not found:
+            return None
+        logger.info("群签到：已把旧版按群签到数据合并为全局数据")
+        return merged
+
+    @staticmethod
+    async def load_data(plugin) -> dict:
+        """读取全局签到数据：本地文件优先，缺失时从 KV 迁移一次"""
+        try:
+            data = await asyncio.to_thread(CheckinService._read_store)
+        except Exception as e:
+            logger.error(f"群签到：读取本地数据失败: {e}")
+            data = None
+
+        if data is None:
+            data = await CheckinService._migrate_from_kv(plugin)
+            if data is not None:
+                try:
+                    await asyncio.to_thread(
+                        CheckinService._write_store,
+                        CheckinService._normalize(data),
+                    )
+                except Exception as e:
+                    logger.error(f"群签到：迁移数据写入本地文件失败: {e}")
+
+        if not isinstance(data, dict):
+            return CheckinService._empty_data()
+        return CheckinService._normalize(data)
+
+    @staticmethod
+    async def save_data(plugin, data: dict) -> bool:
+        """写入本地文件，返回是否成功（失败只记日志，不阻断签到回复）"""
+        try:
+            await asyncio.to_thread(
+                CheckinService._write_store, CheckinService._normalize(data)
+            )
+            return True
+        except Exception as e:
+            logger.error(
+                f"群签到：写入 {CheckinService.store_path()} 失败，"
+                f"本次签到未能落盘: {e}"
+            )
+            return False
 
     # ==================== 展示辅助 ====================
 
@@ -365,7 +547,7 @@ class CheckinService:
             data["updated_at"] = datetime.now().isoformat(timespec="seconds")
             CheckinService._prune_days(data)
 
-            await CheckinService.save_data(plugin, data)
+            saved = await CheckinService.save_data(plugin, data)
 
             return {
                 "repeat": False,
@@ -374,6 +556,7 @@ class CheckinService:
                 "bonus": bonus,
                 "today_count": len(order),
                 "user": record,
+                "saved": saved,
             }
 
     @staticmethod
@@ -543,6 +726,10 @@ class CheckinService:
             result.get("bonus", 0),
         )
         yield event.image_result(str(path))
+        if not result.get("saved", True):
+            yield event.plain_result(
+                "（签到数据写入失败，本次记录可能不会保留，请联系管理员查看日志）"
+            )
 
     @staticmethod
     async def mute_user(
