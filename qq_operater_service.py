@@ -75,6 +75,12 @@ CONFIG_SECTIONS = {
         "checkin_show_avatar",
         "checkin_rank_size",
     ],
+    "time_signal": [
+        "time_signal_enabled",
+        "time_signal_groups",
+        "time_signal_template",
+        "time_signal_rules",
+    ],
     "profile": [
         "profile_enabled",
         "profile_cmd_names",

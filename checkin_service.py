@@ -1,7 +1,7 @@
 """
-群签到服务模块
+签到服务模块
 
-按群独立存储的彩虹签到：
+全局共享的彩虹签到（所有群共用一份数据）：
 - 每日限签一次，记录名次、积分、连签天数与本月活跃
 - 积分随机区间 + 前 N 名额外奖励
 - 卡片渲染交给 checkin_card，文案支持诗词/一言/本地词库
@@ -93,16 +93,15 @@ DEFAULTS: dict[str, Any] = {
 
 RANK_COMMANDS = ("签到排行", "签到排名", "打卡排行", "打卡排名")
 
-# 每个群一把锁，避免并发签到时的读改写丢数据
-_LOCKS: dict[str, asyncio.Lock] = {}
+# 全局签到锁，避免并发签到时的读改写丢数据
+_SIGN_LOCK = asyncio.Lock()
 _GC_AT: float = 0.0
 
 
 class CheckinService:
     """群签到：存储 + 业务逻辑"""
 
-    INDEX_KEY = "checkin_v1_index"
-    GROUP_KEY = "checkin_v1_group_{group_id}"
+    DATA_KEY = "checkin_v1_global"
     MAX_DAYS = 120  # 每日名次保留天数
     CARD_SUBDIR = "checkin_cards"
 
@@ -179,25 +178,15 @@ class CheckinService:
     # ==================== 存储 ====================
 
     @staticmethod
-    def _group_key(group_id: str) -> str:
-        return CheckinService.GROUP_KEY.format(group_id=str(group_id))
+    def _empty_data() -> dict:
+        return {"users": {}, "days": {}, "updated_at": ""}
 
     @staticmethod
-    def _empty_group(group_id: str) -> dict:
-        return {
-            "group_id": str(group_id),
-            "group_name": "",
-            "users": {},
-            "days": {},
-            "updated_at": "",
-        }
-
-    @staticmethod
-    async def load_group(plugin, group_id: str) -> dict:
-        """读取群签到数据，缺失或损坏时返回空结构"""
-        data = await plugin.get_kv_data(CheckinService._group_key(group_id), None)
+    async def load_data(plugin) -> dict:
+        """读取全局签到数据（所有群共用），缺失或损坏时返回空结构"""
+        data = await plugin.get_kv_data(CheckinService.DATA_KEY, None)
         if not isinstance(data, dict):
-            return CheckinService._empty_group(group_id)
+            return CheckinService._empty_data()
         if not isinstance(data.get("users"), dict):
             data["users"] = {}
         if not isinstance(data.get("days"), dict):
@@ -209,46 +198,11 @@ class CheckinService:
         return data
 
     @staticmethod
-    async def save_group(plugin, group_id: str, data: dict) -> None:
+    async def save_data(plugin, data: dict) -> None:
         try:
-            await plugin.put_kv_data(CheckinService._group_key(group_id), data)
+            await plugin.put_kv_data(CheckinService.DATA_KEY, data)
         except Exception as e:
-            logger.error(f"群签到：保存群 {group_id} 数据失败: {e}")
-
-    @staticmethod
-    async def _touch_index(plugin, group_id: str, group_name: str) -> None:
-        """维护群索引，供管理中心列出所有跑过签到的群"""
-        try:
-            index = await plugin.get_kv_data(CheckinService.INDEX_KEY, None)
-            if not isinstance(index, list):
-                index = []
-            now = datetime.now().isoformat(timespec="seconds")
-            for item in index:
-                if isinstance(item, dict) and str(item.get("group_id")) == str(
-                    group_id
-                ):
-                    if group_name:
-                        item["group_name"] = group_name
-                    item["last_sign_at"] = now
-                    break
-            else:
-                index.append(
-                    {
-                        "group_id": str(group_id),
-                        "group_name": group_name,
-                        "last_sign_at": now,
-                    }
-                )
-            await plugin.put_kv_data(CheckinService.INDEX_KEY, index)
-        except Exception as e:
-            logger.warning(f"群签到：更新群索引失败: {e}")
-
-    @staticmethod
-    async def known_groups(plugin) -> list[dict]:
-        index = await plugin.get_kv_data(CheckinService.INDEX_KEY, None)
-        if not isinstance(index, list):
-            return []
-        return [i for i in index if isinstance(i, dict) and i.get("group_id")]
+            logger.error(f"签到：保存全局数据失败: {e}")
 
     # ==================== 展示辅助 ====================
 
@@ -343,13 +297,12 @@ class CheckinService:
         nickname: str,
         group_name: str = "",
     ) -> dict:
-        """执行签到，返回结果字典（repeat=True 表示今天已签过）"""
+        """执行签到（所有群共用一份数据），返回结果字典（repeat=True 表示今天已签过）"""
         settings = CheckinService.settings(plugin)
         group_id, user_id = str(group_id), str(user_id)
-        lock = _LOCKS.setdefault(group_id, asyncio.Lock())
 
-        async with lock:
-            data = await CheckinService.load_group(plugin, group_id)
+        async with _SIGN_LOCK:
+            data = await CheckinService.load_data(plugin)
             today_date = date.today()
             today = today_date.isoformat()
             order: dict = data["days"].setdefault(today, {})
@@ -369,6 +322,9 @@ class CheckinService:
                 }
             if nickname:
                 record["name"] = nickname
+            record["last_group"] = group_id
+            if group_name:
+                record["group_name"] = group_name
 
             if user_id in order:
                 return {
@@ -406,13 +362,10 @@ class CheckinService:
 
             record["points"] = int(record.get("points", 0)) + gain + bonus
 
-            if group_name:
-                data["group_name"] = group_name
             data["updated_at"] = datetime.now().isoformat(timespec="seconds")
             CheckinService._prune_days(data)
 
-            await CheckinService.save_group(plugin, group_id, data)
-            await CheckinService._touch_index(plugin, group_id, group_name)
+            await CheckinService.save_data(plugin, data)
 
             return {
                 "repeat": False,
@@ -434,8 +387,8 @@ class CheckinService:
     # ==================== 卡片 ====================
 
     @staticmethod
-    def card_path(group_id: str, user_id: str, suffix: str = "") -> Path:
-        name = f"{group_id}_{user_id}{suffix}.png"
+    def card_path(user_id: str, suffix: str = "") -> Path:
+        name = f"global_{user_id}{suffix}.png"
         return (
             Path(get_astrbot_plugin_data_path())
             / PLUGIN_DIR_NAME
@@ -446,7 +399,6 @@ class CheckinService:
     @staticmethod
     async def build_card(
         plugin,
-        group_id: str,
         user_id: str,
         record: dict,
         rank: int,
@@ -474,7 +426,7 @@ class CheckinService:
                 "active": record.get("month_days", 0),
                 "gain": gain + bonus,
                 "date": now.strftime("%Y-%m-%d"),
-                "group": group_id,
+                "group": record.get("last_group", ""),
             },
         )
         avatar = None
@@ -501,7 +453,7 @@ class CheckinService:
             avatar=avatar,
         )
         suffix = f"_{theme}" if theme in ("day", "night") else ""
-        path = CheckinService.card_path(group_id, user_id, suffix)
+        path = CheckinService.card_path(user_id, suffix)
         await render_card(data, path)
         CheckinService._gc_cards(path.parent)
         return path, data
@@ -584,7 +536,6 @@ class CheckinService:
         record = result["user"]
         path, _ = await CheckinService.build_card(
             plugin,
-            group_id,
             user_id,
             record,
             result["rank"],
@@ -634,10 +585,10 @@ class CheckinService:
         if settings["groups"] and group_id not in settings["groups"]:
             return
 
-        data = await CheckinService.load_group(plugin, group_id)
+        data = await CheckinService.load_data(plugin)
         users = data.get("users", {})
         if not users:
-            yield event.plain_result("本群还没有人签到，快来抢第一位吧！")
+            yield event.plain_result("还没有人签到，快来抢第一位吧！")
             return
 
         order = sorted(
@@ -649,7 +600,7 @@ class CheckinService:
         )
         today_order = list((data.get("days", {}).get(date.today().isoformat()) or {}).keys())
         lines = [
-            f"📅 本群签到榜（共 {len(users)} 人 · 今日 {len(today_order)} 人）"
+            f"📅 全群签到榜（共 {len(users)} 人 · 今日 {len(today_order)} 人）"
         ]
         for i, (uid, rec) in enumerate(order[: settings["rank_size"]], start=1):
             lines.append(
@@ -676,37 +627,17 @@ class CheckinService:
 
     @staticmethod
     async def web_summary(plugin) -> dict:
-        """所有群的签到概览"""
-        groups = []
-        total_today = 0
-        total_users = 0
+        """全局签到概览"""
+        data = await CheckinService.load_data(plugin)
+        users = data.get("users", {})
         today = date.today().isoformat()
-        for item in await CheckinService.known_groups(plugin):
-            group_id = str(item.get("group_id"))
-            data = await CheckinService.load_group(plugin, group_id)
-            users = data.get("users", {})
-            order = data.get("days", {}).get(today) or {}
-            today_count = len(order)
-            total_today += today_count
-            total_users += len(users)
-            groups.append(
-                {
-                    "group_id": group_id,
-                    "group_name": data.get("group_name") or item.get("group_name", ""),
-                    "today_count": today_count,
-                    "user_count": len(users),
-                    "sign_total": sum(int(u.get("total", 0)) for u in users.values()),
-                    "updated_at": data.get("updated_at", ""),
-                    "last_sign_at": item.get("last_sign_at", ""),
-                }
-            )
-        groups.sort(key=lambda g: (-g["today_count"], g["group_id"]))
+        today_map = data.get("days", {}).get(today) or {}
         return {
             "date": today,
-            "group_count": len(groups),
-            "today_count": total_today,
-            "user_count": total_users,
-            "groups": groups,
+            "today_count": len(today_map),
+            "user_count": len(users),
+            "sign_total": sum(int(u.get("total", 0)) for u in users.values()),
+            "updated_at": data.get("updated_at", ""),
             "settings": CheckinService.settings(plugin),
             "palette": [
                 {"index": i + 1, "name": n, "color": c}
@@ -715,9 +646,9 @@ class CheckinService:
         }
 
     @staticmethod
-    async def web_group(plugin, group_id: str, sort: str = "total", limit: int = 50) -> dict:
-        """单群详情：今日名次 + 成员榜"""
-        data = await CheckinService.load_group(plugin, group_id)
+    async def web_users(plugin, sort: str = "total", limit: int = 50) -> dict:
+        """全局详情：今日名次 + 成员榜"""
+        data = await CheckinService.load_data(plugin)
         users = data.get("users", {})
         today = date.today().isoformat()
         today_map = data.get("days", {}).get(today) or {}
@@ -726,6 +657,7 @@ class CheckinService:
                 "rank": i + 1,
                 "user_id": uid,
                 "name": (users.get(uid) or {}).get("name", uid),
+                "group": (users.get(uid) or {}).get("last_group", ""),
                 "time": ts,
             }
             for i, (uid, ts) in enumerate(today_map.items())
@@ -748,6 +680,7 @@ class CheckinService:
                 "max_streak": int(rec.get("max_streak", 0)),
                 "month_days": int(rec.get("month_days", 0)),
                 "last": rec.get("last", ""),
+                "last_group": rec.get("last_group", ""),
                 "today": uid in today_map,
             }
             for uid, rec in users.items()
@@ -755,23 +688,22 @@ class CheckinService:
         members.sort(key=key)
 
         return {
-            "group_id": group_id,
-            "group_name": data.get("group_name", ""),
             "date": today,
             "today": today_items,
             "members": members[: max(1, min(500, limit))],
             "user_count": len(users),
-            "sign_total": sum(m["total"] for m in members),
+            "sign_total": sum(int(u.get("total", 0)) for u in users.values()),
+            "updated_at": data.get("updated_at", ""),
         }
 
     @staticmethod
-    async def web_preview(plugin, group_id: str, user_id: str, theme: str = "") -> dict:
+    async def web_preview(plugin, user_id: str, theme: str = "") -> dict:
         """把卡片渲染成 base64，供管理中心预览"""
-        data = await CheckinService.load_group(plugin, group_id)
+        data = await CheckinService.load_data(plugin)
         users = data.get("users", {})
         record = users.get(user_id)
         if not isinstance(record, dict):
-            return {"error": f"群 {group_id} 中没有成员 {user_id} 的签到记录"}
+            return {"error": f"没有成员 {user_id} 的签到记录"}
         today_map = data.get("days", {}).get(date.today().isoformat()) or {}
         rank = (
             list(today_map.keys()).index(user_id) + 1
@@ -780,7 +712,6 @@ class CheckinService:
         )
         path, card = await CheckinService.build_card(
             plugin,
-            group_id,
             user_id,
             record,
             rank,

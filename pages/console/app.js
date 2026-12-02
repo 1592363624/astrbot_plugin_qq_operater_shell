@@ -2,6 +2,7 @@
 // 新功能只需在 modules/ 下新建模块文件并在 MODULES 中注册。
 import { feedbackTodoModule } from "./modules/feedback-todo.js";
 import { checkinModule } from "./modules/checkin.js";
+import { timeSignalModule } from "./modules/time-signal.js";
 import { profileModule } from "./modules/profile.js";
 import { imitateModule } from "./modules/imitate.js";
 import { muteModule } from "./modules/mute.js";
@@ -14,6 +15,7 @@ const bridge = window.AstrBotPluginPage;
 const MODULES = [
   feedbackTodoModule,
   checkinModule,
+  timeSignalModule,
   profileModule,
   imitateModule,
   muteModule,

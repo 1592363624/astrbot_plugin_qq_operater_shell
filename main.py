@@ -23,10 +23,12 @@ from .qq_operater_service import (
     get_conf,
     migrate_flat_config,
 )
+from .time_signal_service import TimeSignalService
 from .webapi_imitate import register as register_imitate_web_api
 from .webapi_memberops import register as register_memberops_web_api
 from .webapi_mute import register as register_mute_web_api
 from .webapi_settings import register as register_settings_web_api
+from .webapi_time_signal import register as register_time_signal_web_api
 from .webapi_webfeedback import register as register_webfeedback_web_api
 
 PLUGIN_NAME = "astrbot_plugin_qq_operater_shell"
@@ -62,12 +64,17 @@ class QQOperaterPlugin(Star):
         self.imitate_cache = (
             None  # 存储上一次模仿的信息，用于对比 {avatar_url, nickname, card}
         )
+        # 报时调度器（APScheduler）与同分钟去重标记
+        self.time_signal_scheduler = None
+        self.time_signal_last_minute = ""
         # 真实禁言检测缓存，仅保存在内存中，避免写进插件配置
         self.real_mute_cache = {}
         # 注册反馈待办管理页面的后端 API
         self._register_feedback_todo_web_api()
         # 注册群签到管理页面的后端 API
         self._register_checkin_web_api()
+        # 注册报时管理页面的后端 API
+        register_time_signal_web_api(self)
         # 注册资料卡管理页面的后端 API
         self._register_profile_web_api()
         # 注册模仿 / 禁言 / 网页反馈 / 基础设置 / 工具箱页面的后端 API
@@ -183,10 +190,10 @@ class QQOperaterPlugin(Star):
         """注册群签到管理页面的后端 API（模块在 pages/console/modules/checkin.js）"""
         base = f"/{PLUGIN_NAME}/checkin"
         self.context.register_web_api(
-            f"{base}/summary", self.web_checkin_summary, ["GET"], "群签到概览"
+            f"{base}/summary", self.web_checkin_summary, ["GET"], "签到概览"
         )
         self.context.register_web_api(
-            f"{base}/group", self.web_checkin_group, ["GET"], "群签到详情"
+            f"{base}/users", self.web_checkin_users, ["GET"], "签到详情"
         )
         self.context.register_web_api(
             f"{base}/preview", self.web_checkin_preview, ["GET"], "签到卡片预览"
@@ -196,29 +203,25 @@ class QQOperaterPlugin(Star):
         )
 
     async def web_checkin_summary(self):
-        """所有群的签到概览 + 当前配置 + 调色板"""
+        """全局签到概览 + 当前配置 + 调色板"""
         return json_response(await CheckinService.web_summary(self))
 
-    async def web_checkin_group(self):
-        """单群详情：今日名次与成员榜"""
-        group_id = str(request.query.get("group_id", "")).strip()
-        if not group_id.isdigit():
-            return error_response("group_id 必须是数字", status_code=400)
+    async def web_checkin_users(self):
+        """全局签到详情：今日名次与成员榜"""
         sort = str(request.query.get("sort", "total") or "total")
         if sort not in ("total", "points", "streak", "month"):
             sort = "total"
         limit = request.query.get("limit", 50, type=int) or 50
-        data = await CheckinService.web_group(self, group_id, sort, limit)
+        data = await CheckinService.web_users(self, sort, limit)
         return json_response(data)
 
     async def web_checkin_preview(self):
         """渲染签到卡片预览（base64）"""
-        group_id = str(request.query.get("group_id", "")).strip()
         user_id = str(request.query.get("user_id", "")).strip()
         theme = str(request.query.get("theme", "") or "")
-        if not group_id.isdigit() or not user_id.isdigit():
-            return error_response("group_id / user_id 必须是数字", status_code=400)
-        result = await CheckinService.web_preview(self, group_id, user_id, theme)
+        if not user_id.isdigit():
+            return error_response("user_id 必须是数字", status_code=400)
+        result = await CheckinService.web_preview(self, user_id, theme)
         if result.get("error"):
             return error_response(result["error"], status_code=404)
         return json_response(result)
@@ -356,6 +359,8 @@ class QQOperaterPlugin(Star):
         # 插件构造早于面板就绪时，路由注册会失败，这里补一次
         if not self.feedback_web_ready:
             self.feedback_web_ready = FeedbackWebService.register(self)
+        # 启动报时调度器（总开关关闭时只注册任务，不发送）
+        TimeSignalService.start(self)
         # 检查配置中是否有模仿目标
         imitate_target = get_conf(self, "imitate", "")
         if imitate_target:
@@ -363,7 +368,7 @@ class QQOperaterPlugin(Star):
             await self.start_auto_imitate()
 
     async def terminate(self):
-        """插件卸载/重载时取消后台模仿任务"""
+        """插件卸载/重载时取消后台任务"""
         # 先摘掉公开反馈页路由，避免留下指向即将销毁实例的处理函数
         FeedbackWebService.unregister()
         if self.imitate_task and not self.imitate_task.done():
@@ -374,6 +379,7 @@ class QQOperaterPlugin(Star):
                 pass
         self.imitate_task = None
         self.imitate_target = None
+        TimeSignalService.stop(self)
         self.real_mute_cache.clear()
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE, priority=100)

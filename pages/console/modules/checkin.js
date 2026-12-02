@@ -75,14 +75,13 @@ function formatTime(iso) {
 export const checkinModule = {
   id: "checkin",
   title: "群签到",
-  description: "彩虹签到：配色按日轮换、昼夜卡片、积分与名次奖励；在此查看今日榜、成员榜并调整展示参数",
+  description: "全群共享签到：配色按日轮换、昼夜卡片、积分与名次奖励；在此查看今日榜、成员榜并调整展示参数",
 
   async mount(root, shell) {
     const { setStatus } = shell;
     const state = {
       summary: null,
-      group: null,
-      groupId: "",
+      users: null,
       sort: "total",
       preview: null,
       previewUser: "",
@@ -96,16 +95,6 @@ export const checkinModule = {
 
     // ---------- 工具栏 ----------
     const toolbar = el("div", "toolbar");
-    const groupSelect = document.createElement("select");
-    groupSelect.className = "select";
-    groupSelect.addEventListener("change", () => {
-      state.groupId = groupSelect.value;
-      state.preview = null;
-      state.previewUser = "";
-      renderPreview();
-      loadGroup();
-    });
-    toolbar.appendChild(groupSelect);
 
     const refreshBtn = el("button", "btn", "刷新");
     refreshBtn.addEventListener("click", () => {
@@ -116,7 +105,7 @@ export const checkinModule = {
 
     const previewBtn = el("button", "btn", "预览卡片");
     previewBtn.addEventListener("click", () => {
-      const member = (state.group?.members || [])[0];
+      const member = (state.users?.members || [])[0];
       if (!member) {
         setStatus("先有签到记录才能预览卡片", true);
         return;
@@ -154,20 +143,8 @@ export const checkinModule = {
         const data = await bridge.apiGet("checkin/summary");
         state.summary = data;
         renderStats();
-        renderGroupSelect();
         renderSettings();
-        const groups = data.groups || [];
-        if (!groups.length) {
-          state.groupId = "";
-          state.group = null;
-          renderGroup();
-          return;
-        }
-        if (!groups.some((g) => g.group_id === state.groupId)) {
-          state.groupId = groups[0].group_id;
-        }
-        groupSelect.value = state.groupId;
-        await loadGroup();
+        await loadUsers();
       } catch (e) {
         setStatus(`加载失败：${e.message}`, true);
       } finally {
@@ -175,18 +152,16 @@ export const checkinModule = {
       }
     }
 
-    async function loadGroup() {
-      if (!state.groupId) return;
+    async function loadUsers() {
       try {
-        const data = await bridge.apiGet("checkin/group", {
-          group_id: state.groupId,
+        const data = await bridge.apiGet("checkin/users", {
           sort: state.sort,
           limit: 200,
         });
-        state.group = data;
-        renderGroup();
+        state.users = data;
+        renderUsers();
       } catch (e) {
-        setStatus(`加载群数据失败：${e.message}`, true);
+        setStatus(`加载签到数据失败：${e.message}`, true);
       }
     }
 
@@ -198,8 +173,8 @@ export const checkinModule = {
       statGrid.innerHTML = "";
       const cards = [
         ["今日签到", `${s.today_count || 0}`, s.date || ""],
-        ["参与群", `${s.group_count || 0}`, "已产生签到记录的群"],
-        ["签到成员", `${s.user_count || 0}`, "各群成员数之和"],
+        ["签到成员", `${s.user_count || 0}`, "所有群共用一份数据"],
+        ["累计签到", `${s.sign_total || 0}`, "所有成员签到次数之和"],
         [
           "当前规则",
           `${settings.points_min ?? "-"}~${settings.points_max ?? "-"} 分`,
@@ -215,30 +190,12 @@ export const checkinModule = {
       }
     }
 
-    function renderGroupSelect() {
-      const groups = state.summary?.groups || [];
-      groupSelect.innerHTML = "";
-      if (!groups.length) {
-        groupSelect.appendChild(new Option("暂无签到群", ""));
-        groupSelect.disabled = true;
-        return;
-      }
-      groupSelect.disabled = false;
-      for (const g of groups) {
-        const name = g.group_name ? `${g.group_name}（${g.group_id}）` : g.group_id;
-        groupSelect.appendChild(
-          new Option(`${name} · 今日 ${g.today_count}`, g.group_id),
-        );
-      }
-      groupSelect.value = state.groupId;
-    }
-
-    function renderGroup() {
-      const data = state.group;
+    function renderUsers() {
+      const data = state.users;
       countInfo.textContent = "";
-      if (!state.groupId || !data) {
+      if (!data) {
         groupPanel.innerHTML =
-          '<div class="empty">还没有群产生签到记录。在群里发一次「签到」后回到这里刷新即可。</div>';
+          '<div class="empty">还没有人签到。在任意群发一次「签到」后回到这里刷新即可。</div>';
         return;
       }
       countInfo.textContent = `共 ${data.user_count} 人 · 累计 ${data.sign_total} 次签到`;
@@ -247,12 +204,12 @@ export const checkinModule = {
 
       const head = el("div", "card card-head-row");
       const title = el("div");
-      title.appendChild(el("div", "card-title", data.group_name || `群 ${data.group_id}`));
+      title.appendChild(el("div", "card-title", "全群共享签到数据"));
       title.appendChild(
         el(
           "div",
           "card-meta",
-          `群号 ${data.group_id} · 今日已签 ${(data.today || []).length} 人 · ${data.date}`,
+          `今日已签 ${(data.today || []).length} 人 · ${data.date}`,
         ),
       );
       head.appendChild(title);
@@ -296,7 +253,7 @@ export const checkinModule = {
           tabs.querySelectorAll(".filter-btn").forEach((b) => {
             b.classList.toggle("active", b.dataset.sort === key);
           });
-          loadGroup();
+          loadUsers();
         });
         tabs.appendChild(btn);
       }
@@ -314,7 +271,7 @@ export const checkinModule = {
         const tr = document.createElement("tr");
         tr.innerHTML = `<td class="muted">${i + 1}</td>
           <td><span class="member-name">${esc(m.name)}${m.today ? '<span class="dot" title="今日已签"></span>' : ""}</span>
-            <span class="muted small">${esc(m.user_id)}</span></td>
+            <span class="muted small">${esc(m.user_id)}${m.last_group ? ` · 群 ${esc(m.last_group)}` : ""}</span></td>
           <td class="num">${m.total}</td>
           <td class="num">${m.streak}</td>
           <td class="num">${m.points}</td>
@@ -380,10 +337,10 @@ export const checkinModule = {
     }
 
     async function openPreview(userId, theme) {
-      if (!state.groupId || !userId) return;
+      if (!userId) return;
       const nextTheme = theme === undefined ? state.previewTheme : theme;
       try {
-        const params = { group_id: state.groupId, user_id: userId };
+        const params = { user_id: userId };
         if (nextTheme) params.theme = nextTheme;
         const data = await bridge.apiGet("checkin/preview", params);
         state.preview = data;

@@ -233,7 +233,7 @@
                     "type": "string"
                 },
                 "default": [],
-                "hint": "留空表示所有群可用；填入群号后仅这些群能签到（数据本身按群隔离）。"
+                "hint": "留空表示所有群可用；填入群号后仅这些群能签到（签到数据全局共享，与允许的群无关）。"
             },
             "checkin_points_min": {
                 "description": "签到积分下限",
@@ -368,6 +368,37 @@
                 "minimum": 3,
                 "maximum": 30,
                 "hint": "「签到排行」指令返回的成员数量。"
+            }
+        }
+    },
+    "time_signal": {
+        "description": "报时",
+        "type": "object",
+        "hint": "按固定时间点或固定周期在群内自动发送报时消息，推荐在管理中心「报时」页面维护规则。",
+        "items": {
+            "time_signal_enabled": {
+                "description": "启用报时",
+                "type": "bool",
+                "default": false,
+                "hint": "总开关；关闭后所有规则都不会触发。"
+            },
+            "time_signal_groups": {
+                "description": "报时群号",
+                "type": "list",
+                "default": [],
+                "hint": "留空表示发送到所有群；填入群号后仅在这些群报时（最多 50 个）。"
+            },
+            "time_signal_template": {
+                "description": "报时文案",
+                "type": "string",
+                "default": "现在时间 {time}\n{greeting} · {date} {weekday}",
+                "hint": "支持变量：{time} {date} {weekday} {greeting}；用 \\n 表示换行。"
+            },
+            "time_signal_rules": {
+                "description": "报时规则",
+                "type": "list",
+                "default": [],
+                "hint": "由管理中心「报时」页面维护，一般无需手动修改；格式 [{id,type,time|every,enabled}]。"
             }
         }
     },
