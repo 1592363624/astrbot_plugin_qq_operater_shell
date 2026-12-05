@@ -191,13 +191,20 @@ class CheckinService:
         }
 
     @staticmethod
-    def store_path() -> Path:
-        """本地签到数据文件路径"""
-        return (
+    def store_paths() -> list[Path]:
+        """签到数据候选路径：插件数据目录优先，失败时回退到插件自带 data 目录"""
+        primary = (
             Path(get_astrbot_plugin_data_path())
             / PLUGIN_DIR_NAME
             / CheckinService.DATA_FILE
         )
+        fallback = Path(__file__).resolve().parent / "data" / CheckinService.DATA_FILE
+        return [primary, fallback]
+
+    @staticmethod
+    def store_path() -> Path:
+        """主存储路径（兼容旧调用）"""
+        return CheckinService.store_paths()[0]
 
     @staticmethod
     def _normalize(data: dict) -> dict:
@@ -224,29 +231,43 @@ class CheckinService:
 
     @staticmethod
     def _read_store() -> dict | None:
-        """读取本地 JSON；文件不存在返回 None，损坏时记日志并返回 None"""
-        path = CheckinService.store_path()
-        if not path.is_file():
-            return None
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            logger.error(f"群签到：读取 {path} 失败，将尝试迁移或重建: {e}")
-            return None
-        if not isinstance(raw, dict):
-            logger.error(f"群签到：{path} 内容不是对象，已忽略")
-            return None
-        return raw
+        """读取本地 JSON：多个候选位置取 updated_at 最新的一份"""
+        best: dict | None = None
+        best_ts = ""
+        for path in CheckinService.store_paths():
+            if not path.is_file():
+                continue
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                logger.error(f"群签到：读取 {path} 失败，已跳过: {e}")
+                continue
+            if not isinstance(raw, dict):
+                logger.error(f"群签到：{path} 内容不是对象，已忽略")
+                continue
+            ts = str(raw.get("updated_at") or "")
+            if best is None or ts > best_ts:
+                best, best_ts = raw, ts
+        return best
 
     @staticmethod
     def _write_store(data: dict) -> None:
-        """原子写入：先写临时文件再替换，避免写一半断电导致数据全丢"""
-        path = CheckinService.store_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        """原子写入所有候选位置；主路径失败时自动回退，避免单点写失败丢数据"""
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, path)
+        last_error: Exception | None = None
+        written: list[Path] = []
+        for path in CheckinService.store_paths():
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_name(path.name + ".tmp")
+                tmp.write_text(payload, encoding="utf-8")
+                os.replace(tmp, path)
+                written.append(path)
+            except OSError as e:
+                last_error = e
+                logger.warning(f"群签到：写入 {path} 失败，尝试备用路径: {e}")
+        if not written:
+            raise last_error or OSError("没有可用的签到数据写入路径")
 
     @staticmethod
     async def _read_kv(plugin, key: str) -> Any:
@@ -808,6 +829,74 @@ class CheckinService:
                 f"\n我的：累计第 {my_rank} 名 · 今日"
                 + (f"第 {today_rank} 位" if today_rank else "未签到")
             )
+        yield event.plain_result("\n".join(lines))
+
+    # ==================== 诊断 ====================
+
+    @staticmethod
+    async def debug_info(plugin, user_id: str) -> dict:
+        """供「签到诊断」指令排查：存储路径、数据规模与当前用户记录"""
+        data = await CheckinService.load_data(plugin)
+        paths = []
+        for path in CheckinService.store_paths():
+            paths.append(
+                {
+                    "path": str(path),
+                    "exists": path.is_file(),
+                    "size": path.stat().st_size if path.is_file() else 0,
+                }
+            )
+        rec = (data.get("users") or {}).get(str(user_id)) or {}
+        return {
+            "paths": paths,
+            "updated_at": data.get("updated_at", ""),
+            "users": len(data.get("users") or {}),
+            "days": len(data.get("days") or {}),
+            "today": date.today().isoformat(),
+            "record": {
+                "total": rec.get("total", 0),
+                "streak": rec.get("streak", 0),
+                "last": rec.get("last", ""),
+                "month": rec.get("month", ""),
+                "month_days": rec.get("month_days", 0),
+                "points": rec.get("points", 0),
+            },
+        }
+
+    @staticmethod
+    async def handle_debug(plugin, event: AstrMessageEvent) -> AsyncGenerator:
+        """签到诊断：输出数据文件与当前用户的原始计数"""
+        settings = CheckinService.settings(plugin)
+        if not settings["enabled"]:
+            return
+        text = CheckinService.extract_text(event)
+        if text not in ("签到诊断", "签到检查"):
+            return
+        group_id = str(event.get_group_id() or "")
+        if not group_id:
+            yield event.plain_result("签到诊断要在群里进行哦～")
+            return
+        if settings["groups"] and group_id not in settings["groups"]:
+            return
+        user_id = str(event.get_sender_id() or "")
+        if not user_id:
+            return
+
+        info = await CheckinService.debug_info(plugin, user_id)
+        lines = ["签到诊断："]
+        for item in info["paths"]:
+            lines.append(
+                f"- {item['path']} 存在={item['exists']} 大小={item['size']}"
+            )
+        lines.append(f"- 文件时间：{info['updated_at'] or '无'}")
+        lines.append(
+            f"- 今日：{info['today']} · 成员 {info['users']} · 天数 {info['days']}"
+        )
+        r = info["record"]
+        lines.append(
+            f"- 我的：累计 {r['total']} · 连签 {r['streak']} · "
+            f"最近 {r['last'] or '无'} · 本月 {r['month_days']} · 积分 {r['points']}"
+        )
         yield event.plain_result("\n".join(lines))
 
     # ==================== 管理中心数据 ====================

@@ -899,6 +899,17 @@ async def checkin_rank(self, event: AstrMessageEvent):
         event.stop_event()
 
 
+@filter.event_message_type(filter.EventMessageType.ALL, priority=22)
+async def checkin_debug(self, event: AstrMessageEvent):
+    """签到诊断（签到诊断 / 签到检查）：排查数据文件与计数"""
+    handled = False
+    async for result in CheckinService.handle_debug(self, event):
+        handled = True
+        yield result
+    if handled:
+        event.stop_event()
+
+
 # ==================== 资料卡指令 ====================
 
 
